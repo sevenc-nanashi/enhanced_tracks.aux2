@@ -5,17 +5,34 @@ local obj_getpoint = obj.getpoint
 local SCRIPT_CACHE = {}
 local PATCHED_MODULES = {
   ["enhanced_tracks.aux2"] = true,
+  _G = true,
+  debug = true,
+  jit = true,
+  ["jit.util"] = true,
+  ["jit.profile"] = true,
+  ["jit.opt"] = true,
   ffi = true,
   bit = true,
   bit32 = true,
   math = true,
   table = true,
+  ["table.new"] = true,
+  ["table.clear"] = true,
   string = true,
+  ["string.buffer"] = true,
   os = true,
   io = true,
   coroutine = true,
   package = true,
 }
+
+local function try_setfenv(name, fn, env)
+  local ok, err = pcall(setfenv, fn, env)
+  if not ok then
+    print("@warn", "Failed to set environment for module '" .. name .. "': " .. tostring(err))
+  end
+  return ok
+end
 
 local function require_with_env(name, env)
   if package.loaded[name] ~= nil then
@@ -28,7 +45,7 @@ local function require_with_env(name, env)
     local l, extra = loader(name)
 
     if type(l) == "function" then
-      setfenv(l, env)
+      try_setfenv(name, l, env)
 
       local result = l(name, extra)
 
@@ -84,14 +101,15 @@ local function create_patched_require(inner_G, o_script_dir)
       result["__enhanced_tracks_patched"] = true
       for k, v in pairs(result) do
         if type(v) == "function" then
-          setfenv(v, inner_G)
+          try_setfenv(name, v, inner_G)
         end
       end
       package.loaded[name] = result
     elseif type(result) == "function" then
       local env = getfenv(result)
-      env["__enhanced_tracks_patched"] = true
-      setfenv(result, env)
+      if try_setfenv(name, result, env) then
+        env["__enhanced_tracks_patched"] = true
+      end
       package.loaded[name] = result
     end
     return result
